@@ -48,24 +48,38 @@ function amounts(invoice) {
   return [invoice.subtotal, invoice.discount, invoice.tax, invoice.total];
 }
 
-test('CURRENT BEHAVIOUR: SAVE10 is applied after GST and the invoice warns', () => {
+test('SAVE10 reduces the taxable amount and the invoice agrees with the ledger', () => {
   const invoice = computeInvoiceFigures(save10Order);
-  assert.deepEqual(amounts(invoice), [1020, 120.36, 183.60, 1083.24]);
-  assert.match(render(save10Order), /Accountant Reconciliation Notice/);
+  assert.deepEqual(amounts(invoice), [1020, 102, 45.90, 963.90]);
+  assert.doesNotMatch(render(save10Order), /Accountant Reconciliation Notice/);
 });
 
-test('CURRENT BEHAVIOUR: SAVE10 exceeds its checkout cap', () => {
-  assert.deepEqual(amounts(computeInvoiceFigures(cappedOrder)), [2240, 264.32, 403.20, 2378.88]);
+test('The invoice applies the SAVE10 checkout cap', () => {
+  assert.deepEqual(amounts(computeInvoiceFigures(cappedOrder)), [2240, 150, 104.50, 2194.50]);
 });
 
-test('CURRENT BEHAVIOUR: 5% and 12% items are both taxed at 18%', () => {
+test('Each item uses its own 5% or 12% GST slab', () => {
   const invoice = computeInvoiceFigures(mixedRateOrder);
-  assert.deepEqual(invoice.rows.map(row => row.gstPercent), [18, 18]);
-  assert.deepEqual(amounts(invoice), [1280, 0, 230.40, 1510.40]);
+  assert.deepEqual(invoice.rows.map(row => row.gstPercent), [12, 5]);
+  assert.deepEqual(amounts(invoice), [1280, 0, 127, 1407]);
 });
 
 test('An 18% order without a coupon agrees with the ledger', () => {
   const invoice = computeInvoiceFigures(defaultRateOrder);
   assert.deepEqual(amounts(invoice), [500, 0, 90, 590]);
   assert.doesNotMatch(render(defaultRateOrder), /Accountant Reconciliation Notice/);
+});
+
+test('A mixed-slab FLAT50 invoice agrees with checkout and splits GST', () => {
+  const order = {
+    id: 1003,
+    coupon: 'FLAT50',
+    items: [line('Butter', '0405', 260), line('Tea', '0902', 140)],
+    total: 399.35
+  };
+  const invoice = computeInvoiceFigures(order);
+  assert.deepEqual(amounts(invoice), [400, 50, 49.35, 399.35]);
+  assert.deepEqual(invoice.rows.map(row => [row.gstPercent, row.lineTax]), [[12, 27.30], [18, 22.05]]);
+  assert.deepEqual([invoice.cgst, invoice.sgst], [24.68, 24.67]);
+  assert.doesNotMatch(render(order), /Accountant Reconciliation Notice/);
 });
